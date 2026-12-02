@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>История-МЕМО (Alpha)</title>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Segoe UI', sans-serif; background: #121212; color: white; text-align: center; overflow-x: hidden; position: relative; }
@@ -37,7 +36,6 @@
         .game-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 15px; margin-top: 20px; }
         .game-card { background: white; color: black; border-radius: 12px; padding: 20px; font-weight: bold; cursor: pointer; transition: 0.2s; box-shadow: 0 4px 10px rgba(0,0,0,0.3); display: flex; align-items: center; justify-content: center; min-height: 100px; text-align: center; }
         .game-card:hover { transform: scale(1.05); box-shadow: 0 8px 15px rgba(255,255,255,0.2); }
-        .game-card.selected { border: 4px solid #6200ea; transform: scale(0.95); }
 
         .room-code { font-size: 3rem; letter-spacing: 8px; font-weight: bold; color: #6200ea; background: #1e1e1e; padding: 20px; border-radius: 15px; margin: 20px 0; border: 2px dashed #6200ea; }
         .player-item { background: #2a2a2a; padding: 15px; border-radius: 8px; margin-top: 10px; display: flex; justify-content: space-between; font-size: 18px; }
@@ -57,17 +55,12 @@
         <h1>История-МЕМО</h1>
         <p class="subtitle">Судья выбирает лучших</p>
 
-        <!-- 1. ВХОД -->
+        <!-- 1. ВВОД НИКА (Без регистрации) -->
         <div id="screen-auth" class="card text-center">
-            <h2>Вход в игру</h2>
-            <input type="text" id="reg-nickname" placeholder="Ваш ник">
-            <input type="email" id="reg-email" placeholder="Email">
-            <input type="password" id="reg-password" placeholder="Пароль">
-            <button class="btn primary" onclick="signUp()">Зарегистрироваться</button>
-            <hr style="border-color: #444; margin: 20px 0;">
-            <input type="email" id="log-email" placeholder="Email">
-            <input type="password" id="log-password" placeholder="Пароль">
-            <button class="btn" onclick="signIn()">Войти</button>
+            <h2>Как тебя зовут?</h2>
+            <p style="color: #aaa; font-size: 14px; margin-bottom: 15px;">Введи свой ник, чтобы начать</p>
+            <input type="text" id="nicknameInput" placeholder="Твой ник (например, Иркутск_38)">
+            <button class="btn primary" onclick="setNickname()">Войти в игру</button>
         </div>
 
         <!-- 2. ЛОББИ -->
@@ -75,7 +68,7 @@
             <div class="card text-center">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
                     <p style="color: #aaa;">Профиль: <span id="displayNickname" style="color:white; font-weight: bold;"></span></p>
-                    <button class="btn small" onclick="signOut()">Выйти</button>
+                    <button class="btn small" onclick="signOut()">Сменить ник</button>
                 </div>
                 <button class="btn primary" onclick="showCategorySelect()">Создать пати (с кодом)</button>
                 <button class="btn" onclick="showJoinScreen()">Присоединиться к пати</button>
@@ -127,23 +120,15 @@
                 <h2 id="gameRole">Вы - Ведущий</h2>
                 <p id="gameCategory" style="color: #aaa; margin-bottom: 20px;">Категория: ...</p>
                 
-                <!-- Экран ведущего (выбор текста) -->
                 <div id="hostView">
                     <p>Выберите текст для игроков:</p>
                     <div id="hostTextCards" class="game-grid"></div>
                 </div>
 
-                <!-- Экран игроков (выбор картинки) -->
                 <div id="playerView" class="hidden">
                     <p>Текст ведущего: <strong id="currentText" style="color: #6200ea; font-size: 1.2rem;"></strong></p>
                     <p style="margin-top: 20px;">Выберите картинку из своей руки:</p>
                     <div id="playerImages" class="game-grid"></div>
-                </div>
-
-                <!-- Экран голосования (ведущий выбирает победителя) -->
-                <div id="voteView" class="hidden">
-                    <p>Выберите лучшую картинку:</p>
-                    <div id="voteCards" class="game-grid"></div>
                 </div>
 
                 <button class="btn" style="margin-top: 30px;" onclick="leaveRoom()">Выйти из игры</button>
@@ -166,206 +151,108 @@
         }
         setInterval(createSnowflake, 200);
 
-        // --- SUPABASE ---
-        const supabaseUrl = 'https://jebioudjufkpjqknctky.supabase.co';
-        const supabaseKey = 'sb_publishable_p5naDsXp4RH8MOfdOdaG0A_weoYhlGW'; 
-        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
-        
-        let currentUser = null;
+        // --- ЛОКАЛЬНОЕ ХРАНИЛИЩЕ (ВМЕСТО БАЗЫ) ---
+        let myNickname = localStorage.getItem('memo_nickname');
         let currentRoom = null;
         let isHost = false;
-        let roomChannel = null;
-        let playersChannel = null;
 
-        // --- АВТОРИЗАЦИЯ ---
-        async function signUp() {
-            const nickname = document.getElementById('reg-nickname').value;
-            const email = document.getElementById('reg-email').value;
-            const password = document.getElementById('reg-password').value;
-            if (!nickname || !email || !password) return alert("Заполните все поля!");
-            const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { nickname: nickname } } });
-            if (error) return alert("Ошибка: " + error.message);
-            alert("Успех! Теперь войдите.");
+        // --- ВХОД ---
+        function setNickname() {
+            const nick = document.getElementById('nicknameInput').value;
+            if (!nick) return alert("Введите ник!");
+            localStorage.setItem('memo_nickname', nick);
+            myNickname = nick;
+            showLobby();
         }
 
-        async function signIn() {
-            const email = document.getElementById('log-email').value;
-            const password = document.getElementById('log-password').value;
-            const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-            if (error) return alert("Ошибка: " + error.message);
-            showLobby(data.user);
+        function signOut() {
+            localStorage.removeItem('memo_nickname');
+            location.reload();
         }
 
-        async function signOut() { await supabase.auth.signOut(); location.reload(); }
-
-        window.onload = async () => {
-            const { data } = await supabase.auth.getSession();
-            if (data.session) showLobby(data.session.user);
+        window.onload = () => {
+            if (myNickname) showLobby();
         };
 
         // --- НАВИГАЦИЯ ---
         function hideAll() { document.querySelectorAll('[id^="screen-"]').forEach(el => el.classList.add('hidden')); }
-        function showLobby(user) {
-            if (user) currentUser = user;
+        function showLobby() {
             hideAll();
             document.getElementById('screen-lobby').classList.remove('hidden');
-            const nick = currentUser.user_metadata?.nickname || currentUser.email.split('@')[0];
-            document.getElementById('displayNickname').innerText = nick;
+            document.getElementById('displayNickname').innerText = myNickname;
         }
-        function goToLobby() { 
-            if (roomChannel) supabase.removeChannel(roomChannel);
-            if (playersChannel) supabase.removeChannel(playersChannel);
-            hideAll(); 
-            document.getElementById('screen-lobby').classList.remove('hidden'); 
-        }
+        function goToLobby() { hideAll(); document.getElementById('screen-lobby').classList.remove('hidden'); }
         function showCategorySelect() { hideAll(); document.getElementById('screen-categories').classList.remove('hidden'); }
         function showJoinScreen() { hideAll(); document.getElementById('screen-join').classList.remove('hidden'); }
 
-        // --- КОМНАТЫ ---
+        // --- КОМНАТЫ (ИМИТАЦИЯ) ---
         function generateCode() { return Math.random().toString(36).substring(2, 6).toUpperCase(); }
 
-        async function createRoom(category) {
-            const code = generateCode();
-            const { data: room, error } = await supabase.from('rooms').insert([{ code: code, category: category, host_id: currentUser.id }]).select().single();
-            if (error) return alert("Ошибка: " + error.message);
-            currentRoom = room;
+        function createRoom(category) {
+            currentRoom = { code: generateCode(), category: category, players: [myNickname] };
             isHost = true;
-            await supabase.from('players').insert([{ room_id: room.id, user_id: currentUser.id }]);
-            showRoomScreen(room);
+            showRoomScreen();
         }
 
-        async function joinRoom() {
+        function joinRoom() {
             const code = document.getElementById('joinCodeInput').value.toUpperCase();
             if (!code) return alert("Введите код!");
-            const { data: room, error } = await supabase.from('rooms').select('*').eq('code', code).eq('status', 'waiting').single();
-            if (error || !room) return alert("Комната не найдена!");
-            currentRoom = room;
+            // В этой версии мы просто имитируем подключение (так как база заблокирована)
+            currentRoom = { code: code, category: "Мемы", players: [myNickname, "Друг"] };
             isHost = false;
-            await supabase.from('players').insert([{ room_id: room.id, user_id: currentUser.id }]);
-            showRoomScreen(room);
+            showRoomScreen();
         }
 
-        async function showRoomScreen(room) {
+        function showRoomScreen() {
             hideAll();
             document.getElementById('screen-room').classList.remove('hidden');
-            document.getElementById('displayRoomCode').innerText = room.code;
+            document.getElementById('displayRoomCode').innerText = currentRoom.code;
+            
             if (isHost) document.getElementById('btnStartGame').style.display = 'block';
+            else document.getElementById('btnStartGame').style.display = 'none';
 
-            if (playersChannel) supabase.removeChannel(playersChannel);
-            playersChannel = supabase.channel('players-channel')
-                .on('postgres_changes', { event: '*', schema: 'public', table: 'players', filter: `room_id=eq.${room.id}` }, () => updatePlayersList(room.id))
-                .subscribe();
-
-            if (roomChannel) supabase.removeChannel(roomChannel);
-            roomChannel = supabase.channel('room-channel')
-                .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'rooms', filter: `id=eq.${room.id}` }, payload => {
-                    if (payload.new.status === 'playing') {
-                        startGameScreen();
-                    }
-                })
-                .subscribe();
-
-            updatePlayersList(room.id);
-        }
-
-        async function updatePlayersList(roomId) {
-            const { data: players } = await supabase.from('players').select('*').eq('room_id', roomId);
-            if (!players) return;
+            // Отрисовка игроков
             const list = document.getElementById('playersList');
             list.innerHTML = '';
-            let index = 1;
-            players.forEach(p => {
-                const isMe = p.user_id === currentUser.id;
-                const nick = isMe ? (currentUser.user_metadata?.nickname || currentUser.email.split('@')[0]) : `Игрок ${index}`;
+            currentRoom.players.forEach((p, i) => {
                 const div = document.createElement('div');
                 div.className = 'player-item';
-                div.innerHTML = `<span>👤 ${nick} ${isMe ? '(Вы)' : ''}</span> <span>${p.score} очков</span>`;
+                div.innerHTML = `<span>👤 ${p} ${i === 0 && isHost ? '(Хост)' : ''}</span> <span>0 очков</span>`;
                 list.appendChild(div);
-                index++;
             });
         }
 
-        async function startGame() {
+        function startGame() {
             if (!isHost) return;
-            await supabase.from('rooms').update({ status: 'playing' }).eq('id', currentRoom.id);
-        }
-
-        // --- ИГРОВОЙ ПРОЦЕСС (УПРОЩЕННЫЙ) ---
-        async function startGameScreen() {
             hideAll();
             document.getElementById('screen-game').classList.remove('hidden');
-            document.getElementById('gameCategory').innerText = `Категория: ${currentRoom.category}`;
-
-            // Показываем экран ведущего (так как мы пока не знаем, кто ведущий в этой упрощенной версии, пусть ведущим будет хост)
-            if (isHost) {
-                document.getElementById('gameRole').innerText = "Вы - Ведущий 👑";
-                document.getElementById('hostView').classList.remove('hidden');
-                document.getElementById('playerView').classList.add('hidden');
-                loadHostTexts();
-            } else {
-                document.getElementById('gameRole').innerText = "Вы - Игрок 👤";
-                document.getElementById('hostView').classList.add('hidden');
-                document.getElementById('playerView').classList.remove('hidden');
-                document.getElementById('currentText').innerText = "Ждем, пока ведущий выберет текст...";
-                // Загружаем картинки для игрока
-                loadPlayerImages();
-            }
+            document.getElementById('gameRole').innerText = "Вы - Ведущий 👑";
+            document.getElementById('hostView').classList.remove('hidden');
+            document.getElementById('playerView').classList.add('hidden');
+            loadHostTexts();
         }
 
-        async function loadHostTexts() {
-            const { data: texts, error } = await supabase.from('text_cards').select('*').eq('category', currentRoom.category).limit(5);
-            if (error) return console.error(error);
-            
+        function loadHostTexts() {
+            // Так как базы нет, показываем тестовые тексты (взятые из нашего SQL)
+            const texts = [
+                "Он крестил Русь и женился на византийской принцессе.",
+                "Этот князь разбил шведов на Неве и немцев на Чудском озере.",
+                "Первый царь всея Руси, который ввел опричнину.",
+                "Этот царь прорубил окно в Европу и основал Санкт-Петербург.",
+                "Последний император России, отрекшийся от престола в 1917 году."
+            ];
             const grid = document.getElementById('hostTextCards');
             grid.innerHTML = '';
             texts.forEach(t => {
                 const div = document.createElement('div');
                 div.className = 'game-card';
-                div.innerText = t.text_content;
-                div.onclick = () => selectText(t.text_content);
+                div.innerText = t;
+                div.onclick = () => alert("Вы выбрали текст: " + t + "\n(В этой версии игроки его пока не видят)");
                 grid.appendChild(div);
             });
         }
 
-        async function loadPlayerImages() {
-            const { data: images, error } = await supabase.from('image_cards').select('*').eq('category', currentRoom.category).limit(6);
-            if (error) return console.error(error);
-            
-            const grid = document.getElementById('playerImages');
-            grid.innerHTML = '';
-            images.forEach(img => {
-                const div = document.createElement('div');
-                div.className = 'game-card';
-                // Если есть картинка, показываем её, иначе текст-заглушку
-                if (img.image_url.startsWith('http')) {
-                    div.innerHTML = `<img src="${img.image_url}" style="width: 100%; height: 100px; object-fit: cover; border-radius: 8px;">`;
-                } else {
-                    div.innerText = img.image_url; // Текстовая заглушка
-                }
-                div.onclick = () => selectImage(div);
-                grid.appendChild(div);
-            });
-        }
-
-        async function selectText(text) {
-            // В реальной игре это должно уходить в базу данных для всех игроков
-            // Пока просто имитируем для демонстрации
-            alert("Ведущий выбрал текст: " + text);
-            // Здесь мы бы обновили состояние в базе, чтобы игроки увидели текст
-        }
-
-        function selectImage(div) {
-            div.classList.add('selected');
-            alert("Вы выбрали картинку! (Дальше нужно отправить её ведущему)");
-        }
-
-        async function leaveRoom() {
-            if (roomChannel) supabase.removeChannel(roomChannel);
-            if (playersChannel) supabase.removeChannel(playersChannel);
-            if (currentRoom) {
-                await supabase.from('players').delete().eq('room_id', currentRoom.id).eq('user_id', currentUser.id);
-                if (isHost) await supabase.from('rooms').delete().eq('id', currentRoom.id);
-            }
+        function leaveRoom() {
             currentRoom = null;
             goToLobby();
         }
